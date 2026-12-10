@@ -609,6 +609,22 @@ function contactSorter(){
   };
 }
 const sortTh=k=>{const on=cSort.k===k;return `<th><button class="thsort ${on?"on":""}" data-csort="${k}" aria-label="Sort by ${CSORTS[k].label}">${CSORTS[k].label}<span class="ar">${on&&cSort.dir<0?"▼":"▲"}</span></button></th>`};
+/* CSV export: Email, First name, Last name (one row per email; partners with their own email get their own row) */
+function splitName(n){const p=String(n||"").trim().split(/\s+/).filter(Boolean);if(p.length<2)return [p[0]||"",""];return [p.slice(0,-1).join(" "),p[p.length-1]]}
+function exportCsv(){
+  const ok=e=>/^[^\s@,;]+@[^\s@,;]+\.[^\s@,;]+$/.test(e||"");
+  const q=v=>/[",\n]/.test(v)?'"'+String(v).replace(/"/g,'""')+'"':String(v);
+  const rows=[],seen=new Set();let skipped=0;
+  const add=(email,first,last)=>{email=String(email||"").trim();const k=email.toLowerCase();if(!ok(email)){skipped++;return}if(seen.has(k))return;seen.add(k);rows.push([email,first,last])};
+  [...state.contacts].sort((a,b)=>household(a).localeCompare(household(b))).forEach(c=>{
+    const [f,l]=splitName(c.name);
+    add(c.email,f,l);
+    if(c.partner&&c.partnerEmail){const pp=String(c.partner).trim().split(/\s+/);const pf=pp.length===1?pp[0]:pp.slice(0,-1).join(" ");const pl=pp.length===1?l:pp[pp.length-1];add(c.partnerEmail,pf,pl)}
+  });
+  const csv='Email,"First name","Last name"\n'+rows.map(r=>r.map(q).join(",")).join("\n")+"\n";
+  const a=document.createElement("a");a.href=URL.createObjectURL(new Blob([csv],{type:"text/csv"}));a.download="hub-contacts-"+today()+".csv";document.body.appendChild(a);a.click();setTimeout(()=>{URL.revokeObjectURL(a.href);a.remove()},500);
+  toast("Exported "+rows.length+" contact"+(rows.length===1?"":"s")+(skipped?" ("+skipped+" without an email left out)":""));
+}
 function contactsView(){
   const C=state.contacts;
   const list=C.filter(c=>(cTab==="All"||c.stage===cTab)&&(cType==="All"||c.type===cType)&&matches({...c,full:fullAddress(c)},["name","email","phone","full","partner","partnerEmail","partnerPhone","notes","source","referredBy"]))
@@ -616,7 +632,7 @@ function contactsView(){
   const tabs=["All",...STAGES].map(s=>`<button class="tab ${cTab===s?"on":""}" data-ctab="${esc(s)}">${esc(s)}<span class="c">${s==="All"?C.length:C.filter(c=>c.stage===s).length}</span></button>`).join("");
   const rows=list.map(c=>{const r=rel(c.nextFollowUp);return `<tr class="click" data-edit="contacts:${esc(c.id)}"><td class="b">${esc(household(c))}</td><td>${status(c.stage)}</td><td class="m">${esc(c.type||"")}</td><td><span class="when ${r.cls}">${c.nextFollowUp?r.txt:"None"}</span></td><td class="m">${phoneLink(c.phone)}</td><td class="m">${mailLink(c.email)}</td><td class="m">${esc(c.source||"")}</td><td>${laneTag(c)}</td></tr>`}).join("");
   return `<section><div class="sh"><h2>Contacts</h2><span class="meta">Click a column name to sort</span></div>
-    <div class="toolbar"><div class="tabs">${tabs}</div><select class="sel" id="ctype" aria-label="Contact type"><option value="All">All types</option>${TYPES.map(t=>`<option ${cType===t?"selected":""}>${esc(t)}</option>`).join("")}</select></div>
+    <div class="toolbar"><div class="tabs">${tabs}</div><button class="btn outline sm" data-act="exportCsv" style="margin-left:auto">Export CSV</button><select class="sel" id="ctype" aria-label="Contact type" style="margin-left:0"><option value="All">All types</option>${TYPES.map(t=>`<option ${cType===t?"selected":""}>${esc(t)}</option>`).join("")}</select></div>
     ${list.length?`<div class="tw"><table><thead><tr>${sortTh("name")}${sortTh("stage")}${sortTh("type")}${sortTh("next")}<th>Phone</th><th>Email</th>${sortTh("source")}${sortTh("lane")}</tr></thead><tbody>${rows}</tbody></table></div>`:`<div class="empty">${C.length?"No contacts match.":"No contacts yet. Click New contact to add your first."}</div>`}</section>`;
 }
 
@@ -833,6 +849,7 @@ document.addEventListener("click",e=>{
     if(a==="newContact")openForm("contacts");
     else if(a==="newProp")openForm("properties");
     else if(a==="close")closeForm();
+    else if(a==="exportCsv")exportCsv();
     else if(a==="signin")signIn();
     else if(a==="toggleDead"){showDead=!showDead;render()}
     else if(a==="propForContact"){const cid=editing.id;const c=contactById(cid)||{};closeForm();openForm("properties",null,{clientId:cid,side:c.type==="Buyer"?"Buyer":"Seller"})}
